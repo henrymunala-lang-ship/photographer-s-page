@@ -98,7 +98,7 @@ export async function PUT(request: NextRequest) {
       const name = text(item?.name, 120), description = text(item?.description, 1000);
       const priceRaw = item?.priceAmount === "" || item?.priceAmount == null ? "" : String(item.priceAmount).trim();
       const currency = text(item?.currency, 8).toUpperCase();
-      if (!name || (priceRaw && (!/^\\d+(?:\\.\\d{1,2})?$/.test(priceRaw) || !Number.isFinite(Number(priceRaw)) || Number(priceRaw) < 0)) ||
+      if (!name || (priceRaw && (!/^\d+(?:\.\d{1,2})?$/.test(priceRaw) || !Number.isFinite(Number(priceRaw)) || Number(priceRaw) < 0)) ||
           (priceRaw && !currency) || (!priceRaw && currency)) return reply({ error: "Each service needs a name. Enter a valid non-negative price and currency together, or leave both blank." }, 400);
       if (id && (!serviceById.has(id) || seenServices.has(id))) return reply({ error: "A service record could not be verified. Refresh and try again." }, 409);
       const serviceId = id || "svc_" + randomBytes(12).toString("hex");
