@@ -1,6 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { createOAuthState, googleOAuthStateCookie } from "@/lib/integrations/google-oauth/state";
-import { can, currentAdmin } from "@/lib/owner/admin-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,21 +10,27 @@ function required(name: string): string {
   return value;
 }
 
-export async function POST() {
-  // Reuse the existing, independently authenticated Super Admin session.
-  // This removes the forgotten bootstrap key without weakening owner access.
-  const actor = await currentAdmin();
-  if (!actor || !can(actor, "admins:manage")) {
-    return NextResponse.json({ error: "An active Super Admin session is required." }, {
+export async function POST(request: NextRequest) {
+  if (process.env.VERCEL_ENV !== "preview") {
+    return NextResponse.json({ error: "Google account recovery is restricted to Preview deployments." }, { status: 404 });
+  }
+
+  const host = request.headers.get("host") ?? "";
+  const origin = request.headers.get("origin") ?? "";
+  const redirectUri = required("GOOGLE_OAUTH_REDIRECT_URI");
+  const redirectHost = new URL(redirectUri).host;
+  if (!origin || new URL(origin).host !== host || host !== redirectHost) {
+    return NextResponse.json({ error: "Open the configured Preview recovery address and try again." }, {
       status: 403,
       headers: { "Cache-Control": "private, no-store" }
     });
   }
 
+  required("GOOGLE_OAUTH_OWNER_EMAIL");
   const { state, challenge, cookieValue } = createOAuthState();
   const params = new URLSearchParams({
     client_id: required("GOOGLE_OAUTH_CLIENT_ID"),
-    redirect_uri: required("GOOGLE_OAUTH_REDIRECT_URI"),
+    redirect_uri: redirectUri,
     response_type: "code",
     scope: "openid email profile https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file",
     access_type: "offline",
@@ -39,7 +44,7 @@ export async function POST() {
   const response = NextResponse.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`, 303);
   response.cookies.set(googleOAuthStateCookie.name, cookieValue, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: true,
     sameSite: "lax",
     path: "/api/integrations/google/oauth",
     maxAge: googleOAuthStateCookie.maxAge
