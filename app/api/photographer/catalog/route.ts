@@ -48,6 +48,8 @@ export async function GET(request: NextRequest) {
     }
     const services = serviceRows.slice(1).filter(r => cell(r, sh, "photographer_id") === session.photographerId)
       .filter(r => cell(r, sh, "publish_state").toUpperCase() !== "UNPUBLISHED")
+      // Ignore empty placeholder rows in the workbook; they are not actual services.
+      .filter(r => ["name", "description", "price_amount", "currency"].some(key => cell(r, sh, key) !== ""))
       .map(r => ({ id: cell(r, sh, "service_id"), name: cell(r, sh, "name"), description: cell(r, sh, "description"),
         priceAmount: cell(r, sh, "price_amount"), currency: cell(r, sh, "currency"), publishState: cell(r, sh, "publish_state") }));
     const serviceAreas = areaRows.slice(1).filter(r => cell(r, ah, "photographer_id") === session.photographerId)
@@ -98,8 +100,12 @@ export async function PUT(request: NextRequest) {
       const name = text(item?.name, 120), description = text(item?.description, 1000);
       const priceRaw = item?.priceAmount === "" || item?.priceAmount == null ? "" : String(item.priceAmount).trim();
       const currency = text(item?.currency, 8).toUpperCase();
-      if (!name || (priceRaw && (!/^\d+(?:\.\d{1,2})?$/.test(priceRaw) || !Number.isFinite(Number(priceRaw)) || Number(priceRaw) < 0)) ||
-          (priceRaw && !currency) || (!priceRaw && currency)) return reply({ error: "Each service needs a name. Enter a valid non-negative price and currency together, or leave both blank." }, 400);
+      const invalidPrice = !!priceRaw && (!/^\d+(?:\.\d{1,2})?$/.test(priceRaw) || !Number.isFinite(Number(priceRaw)) || Number(priceRaw) < 0);
+      const priceCurrencyMismatch = (!!priceRaw && !currency) || (!priceRaw && !!currency);
+      if (!name || invalidPrice || priceCurrencyMismatch) {
+        const reason = !name ? "needs a service name" : invalidPrice ? "has an invalid price; use a non-negative number" : "needs both a price and currency, or leave both blank";
+        return reply({ error: `Service ${i + 1} ${reason}. Check that service and try again.` }, 400);
+      }
       if (id && (!serviceById.has(id) || seenServices.has(id))) return reply({ error: "A service record could not be verified. Refresh and try again." }, 409);
       const serviceId = id || "svc_" + randomBytes(12).toString("hex");
       seenServices.add(serviceId);
